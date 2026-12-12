@@ -73,7 +73,7 @@
         // Override with window.REAL_ESTATE_API_BASE_URL or API_BASE_URL in localStorage.
         // GitHub Pages defaults to production; local development defaults to Spring Boot on port 8080.
         const IS_LOCAL_HOST = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-        const API_BASE_URL = (window.REAL_ESTATE_API_BASE_URL || localStorage.getItem('API_BASE_URL') || (IS_LOCAL_HOST ? 'http://localhost:8080' : 'https://real-estate-crm-backend.onrender.com')).replace(/\/$/, '');
+        const API_BASE_URL = (window.REAL_ESTATE_API_BASE_URL || localStorage.getItem('API_BASE_URL') || (IS_LOCAL_HOST ? 'http://localhost:8080' : 'https://real-estate-crm-backend-3any.onrender.com')).replace(/\/$/, '');
 
         // Shared option lists (used by both the filter panel and the property form)
         const LOCALITIES = ["Wakad", "Hinjawadi", "Ravet", "Tathawade", "Moshi", "Chinchwad", "Punawale", "Kiwale", "Mamurdi", "Baner", "Balewadi",
