@@ -2077,6 +2077,86 @@
             );
         }
 
+        function PropertyImportPage() {
+            const [file, setFile] = useState(null);
+            const [preview, setPreview] = useState(null);
+            const [summary, setSummary] = useState(null);
+            const [busy, setBusy] = useState(false);
+            const [error, setError] = useState("");
+            const [dragging, setDragging] = useState(false);
+            const headers = ["name","locality","city","possessionmonth","possessionyear","price","propertytype","flattype","amenities","furnishing","saletype","carpetarea","floornumber","buildingage","parking"];
+            const chooseFile = (candidate) => {
+                setError(""); setPreview(null); setSummary(null);
+                if (!candidate) return;
+                if (!candidate.name.toLowerCase().endsWith(".xlsx")) { setFile(null); setError("Choose an .xlsx Excel workbook."); return; }
+                if (candidate.size > 5 * 1024 * 1024) { setFile(null); setError("The file exceeds the 5 MB upload limit."); return; }
+                setFile(candidate);
+            };
+            const upload = async (endpoint) => {
+                if (!file) return;
+                setBusy(true); setError(""); setSummary(null);
+                try {
+                    const body = new FormData(); body.append("file", file);
+                    const response = await apiFetch(`${API_BASE_URL}/api/properties/import/${endpoint}`, { method: "POST", body });
+                    if (!response.ok) {
+                        if (response.status === 401) throw new Error("Your session expired. Sign in again to continue.");
+                        if (response.status === 403) throw new Error("This action requires an administrator account.");
+                        let message = `Import request failed (${response.status}).`;
+                        try { const payload = await response.json(); if (payload.message) message = payload.message; } catch (_) {}
+                        throw new Error(message);
+                    }
+                    const data = await response.json();
+                    if (endpoint === "preview") { setPreview(data); setSummary(null); }
+                    else { setSummary(data); setPreview(null); }
+                } catch (e) { setError(e.message || "Could not connect to the server. Check your connection and try again."); }
+                finally { setBusy(false); }
+            };
+            const downloadTemplate = () => {
+                const encoder = new TextEncoder();
+                const files = {
+                    "[Content_Types].xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>",
+                    "_rels/.rels": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>",
+                    "xl/workbook.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Properties\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+                    "xl/_rels/workbook.xml.rels": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>",
+                    "xl/worksheets/sheet1.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\">" + headers.map((h,i)=>`<c r=\"${String.fromCharCode(65+i)}1\" t=\"inlineStr\"><is><t>${h}</t></is></c>`).join("") + "</row></sheetData></worksheet>"
+                };
+                const crcTable = new Uint32Array(256);
+                for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);crcTable[n]=c>>>0;}
+                const crc32 = bytes => {let c=0xffffffff;for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;};
+                const local=[], central=[]; let offset=0;
+                const u16=(view,pos,val)=>view.setUint16(pos,val,true), u32=(view,pos,val)=>view.setUint32(pos,val,true);
+                for(const [name,content] of Object.entries(files)){
+                    const nameBytes=encoder.encode(name), data=encoder.encode(content), crc=crc32(data);
+                    const localHeader=new Uint8Array(30+nameBytes.length), lv=new DataView(localHeader.buffer);
+                    u32(lv,0,0x04034b50);u16(lv,4,20);u16(lv,6,0);u16(lv,8,0);u32(lv,14,crc);u32(lv,18,data.length);u32(lv,22,data.length);u16(lv,26,nameBytes.length);localHeader.set(nameBytes,30);
+                    local.push(localHeader,data);
+                    const centralHeader=new Uint8Array(46+nameBytes.length), cv=new DataView(centralHeader.buffer);
+                    u32(cv,0,0x02014b50);u16(cv,4,20);u16(cv,6,20);u16(cv,8,0);u16(cv,10,0);u32(cv,16,crc);u32(cv,20,data.length);u32(cv,24,data.length);u16(cv,28,nameBytes.length);u32(cv,42,offset);centralHeader.set(nameBytes,46);
+                    central.push(centralHeader);offset+=localHeader.length+data.length;
+                }
+                const centralSize=central.reduce((sum,part)=>sum+part.length,0), end=new Uint8Array(22), ev=new DataView(end.buffer);
+                u32(ev,0,0x06054b50);u16(ev,8,files.length);u16(ev,10,files.length);u32(ev,12,centralSize);u32(ev,16,offset);
+                const blob=new Blob([...local,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+                const url=URL.createObjectURL(blob), link=document.createElement("a");link.href=url;link.download="property-import-template.xlsx";link.click();URL.revokeObjectURL(url);
+            };
+            const counts = preview || summary;
+            return <section className="mx-auto max-w-6xl space-y-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-sm font-semibold uppercase tracking-wider text-blue-600">Properties</p><h2 className="mt-1 text-2xl font-bold text-gray-900">Import Properties</h2><p className="mt-1 text-sm text-gray-600">Upload an .xlsx workbook with a worksheet named <strong>Properties</strong>.</p></div><button onClick={downloadTemplate} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Download XLSX template</button></div>
+                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+                    <div onDragOver={e=>{e.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);chooseFile(e.dataTransfer.files[0]);}} className={`rounded-xl border-2 border-dashed p-8 text-center transition ${dragging ? "border-blue-500 bg-blue-50" : "border-gray-300 bg-gray-50"}`}>
+                        <label className="cursor-pointer"><span className="block text-base font-semibold text-gray-800">Drag and drop your workbook here</span><span className="my-2 block text-sm text-gray-500">or browse for an .xlsx file (maximum 5 MB)</span><span className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Choose file<input className="sr-only" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>chooseFile(e.target.files[0])}/></span></label>
+                        {file && <p className="mt-4 text-sm font-medium text-gray-700" aria-live="polite">Selected: {file.name} ({(file.size/1024).toFixed(1)} KB)</p>}
+                    </div>
+                    {error && <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+                    <div className="mt-5 flex flex-wrap gap-3"><button disabled={!file||busy} onClick={()=>upload("preview")} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{busy&&!summary?"Uploading…":"Preview import"}</button>{preview && <button disabled={busy||preview.errors?.length>0||!preview.rows?.some(row=>row.status==="READY")} onClick={()=>upload("confirm")} className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{busy?"Importing…":"Confirm import"}</button>}</div>
+                </div>
+                {counts && <div className="space-y-4"><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[["Total rows",counts.totalRows], [summary?"Imported":"Valid rows",summary?counts.imported:(counts.rows||[]).filter(row=>row.status==="READY").length], ["Invalid",counts.invalid], ["Potential duplicates",counts.duplicates]].map(([label,value])=><div key={label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm"><p className="text-sm text-gray-500">{label}</p><p className="mt-1 text-2xl font-bold text-gray-900">{value ?? 0}</p></div>)}</div>
+                    {counts.errors?.map((item,i)=><p key={i} role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{item}</p>)}
+                    {summary && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 font-medium text-emerald-800">Import complete: {summary.imported} properties imported.</p>}
+                    {counts.rows?.length>0 && <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm"><table className="min-w-full divide-y divide-gray-200 text-left text-sm"><thead className="bg-gray-50"><tr>{["Row","Status","Property","Location","Type","Price","Issues"].map(h=><th key={h} className="px-4 py-3 font-semibold text-gray-600">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-100">{counts.rows.map(row=><tr key={row.rowNumber} className="align-top"><td className="px-4 py-3">{row.rowNumber}</td><td className="px-4 py-3 font-semibold">{row.status}</td><td className="px-4 py-3">{row.property?.name || "—"}</td><td className="px-4 py-3">{[row.property?.locality,row.property?.city].filter(Boolean).join(", ")||"—"}</td><td className="px-4 py-3">{row.property?.propertyType||"—"}</td><td className="px-4 py-3">{row.property?.price ?? "—"}</td><td className="px-4 py-3 text-xs">{[...(row.errors||[]),...(row.warnings||[])].join("; ")||"—"}</td></tr>)}</tbody></table></div>}</div>}
+            </section>;
+        }
+
         // Dashboard Component (only rendered when authenticated)
         // App: Main component with authentication and dashboard
         function App() {
@@ -2844,6 +2924,7 @@
                                 {showDashboardActions && <div id="dashboard-actions" className="mt-2 grid grid-cols-1 gap-3 animate-[fadeIn_180ms_ease-out] lg:grid-cols-[minmax(0,1fr)_112px_minmax(0,1fr)] lg:items-center">
                                 <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
                                     <DashboardActionTile title="Properties" description="Browse and manage listings" gradient="linear-gradient(135deg, #2563eb, #1e40af)" onClick={() => { setActivePage("properties"); setShowDashboardActions(false); }} icon={<svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6" /></svg>} />
+                                    <DashboardActionTile title="Import Properties" description="Preview and import an Excel workbook" gradient="linear-gradient(135deg, #0f766e, #115e59)" onClick={() => { setActivePage("importProperties"); setShowDashboardActions(false); }} icon={<svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5" /></svg>} />
 
                                     <DashboardActionTile title="Customers" description="Manage customer contacts" gradient="linear-gradient(135deg, #059669, #0f766e)" onClick={() => { setActivePage("customers"); setShowDashboardActions(false); }} icon={<svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm10 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>} />
 
@@ -2937,6 +3018,8 @@
                                 search={customerSearch}
                                 setSearch={(value) => { setCustomerSearch(value); setCustomerPage(0); }}
                             />
+                        ) : activePage === "importProperties" ? (
+                            <PropertyImportPage />
                         ) : activePage === "addCustomer" || activePage === "editCustomer" ? (
                             <CustomerForm
                                 key={editingCustomer?.id || "new-customer"}
