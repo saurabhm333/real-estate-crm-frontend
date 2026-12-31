@@ -542,7 +542,7 @@
         }
 
         // Property Card Component
-        function PropertyCard({ property, soldOut, onEdit, onDelete }) {
+        function PropertyCard({ property, soldOut, onToggleSoldOut, onEdit, onDelete }) {
             const getPropertyTypeDisplay = () => {
                 if (property.propertyType === "Flat" && property.flatType) {
                     return `${property.flatType} Flat`;
@@ -553,19 +553,34 @@
             const furnishingLabel = getFurnishingLabel(property.furnishing);
 
             return (
-                <div className={`rounded-lg shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden ${soldOut ? 'bg-red-50 ring-1 ring-red-200' : 'bg-white'}`}>
+                <div className={`group rounded-lg shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden ${soldOut ? 'bg-red-50 ring-1 ring-red-200' : 'bg-white'}`}>
                     <div className="p-5 font-semibold">
                         <div className="flex justify-between items-start mb-3">
                             <h3 className="text-lg font-bold text-gray-900 flex-1">{property.name}</h3>
-                            <div className="flex flex-col items-end gap-1">
-                                {soldOut && (
-                                    <span className="px-2 py-1 text-xs font-semibold rounded-full bg-red-200 text-red-800">
-                                        Sold Out
-                                    </span>
+                            <div className="flex items-start gap-2">
+                                {onToggleSoldOut && (
+                                    <button
+                                        type="button"
+                                        onClick={() => onToggleSoldOut(property)}
+                                        title={soldOut ? "Mark as available" : "Mark as sold out"}
+                                        aria-label={soldOut ? `Mark ${property.name} as available` : `Mark ${property.name} as sold out`}
+                                        className={`mt-0.5 shrink-0 rounded-full p-1.5 shadow-sm ring-1 transition ${soldOut ? 'bg-red-100 text-red-600 ring-red-200 hover:bg-red-200' : 'bg-white text-gray-400 ring-gray-200 hover:text-blue-600 hover:ring-blue-300'} opacity-0 focus:opacity-100 group-hover:opacity-100`}
+                                    >
+                                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                                        </svg>
+                                    </button>
                                 )}
-                                <span className={`px-2 py-1 text-xs font-semibold rounded-full ${property.amenities ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
-                                    {property.amenities ? 'Amenities: Yes' : 'Amenities: No'}
-                                </span>
+                                <div className="flex flex-col items-end gap-1">
+                                    {soldOut && (
+                                        <span className="px-2 py-1 text-xs font-semibold rounded-full bg-red-200 text-red-800">
+                                            Sold Out
+                                        </span>
+                                    )}
+                                    <span className={`px-2 py-1 text-xs font-semibold rounded-full ${property.amenities ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+                                        {property.amenities ? 'Amenities: Yes' : 'Amenities: No'}
+                                    </span>
+                                </div>
                             </div>
                         </div>
 
@@ -668,7 +683,7 @@
         }
 
         // Property Form Component
-        function PropertyForm({ property, onSave, onCancel }) {
+        function PropertyForm({ property, soldOut, onSave, onCancel }) {
             const currentYear = new Date().getFullYear();
             const years = Array.from({ length: 5 }, (_, i) => currentYear + i);
 
@@ -679,7 +694,8 @@
                 carpetArea: property.carpetArea || "",
                 floorNumber: property.floorNumber || "",
                 buildingAge: property.buildingAge ?? "",
-                parking: property.parking || ""
+                parking: property.parking || "",
+                soldOut: !!soldOut
             } : {
                 name: "",
                 locality: "",
@@ -695,7 +711,8 @@
                 carpetArea: "",
                 floorNumber: "",
                 buildingAge: "",
-                parking: ""
+                parking: "",
+                soldOut: !!soldOut
             });
 
             const handleSubmit = (e) => {
@@ -937,6 +954,20 @@
                                     <option value="false">No</option>
                                     <option value="true">Yes</option>
                                 </select>
+                            </div>
+
+                            <div className="flex items-center">
+                                <input
+                                    type="checkbox"
+                                    id="property-sold-out"
+                                    checked={!!formData.soldOut}
+                                    onChange={(e) => setFormData({...formData, soldOut: e.target.checked})}
+                                    className="h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500"
+                                />
+                                <label htmlFor="property-sold-out" className="ml-2 text-sm font-medium text-gray-700">
+                                    Mark as Sold Out
+                                    <span className="ml-1 text-xs font-normal text-gray-500">(display only — not saved to database)</span>
+                                </label>
                             </div>
 
                             <div className="flex space-x-3 pt-4">
@@ -2189,6 +2220,17 @@
             const [showForm, setShowForm] = useState(false);
             const [editingProperty, setEditingProperty] = useState(null);
             const [filters, setFilters] = useState({ ...EMPTY_FILTERS });
+            const [propertyPage, setPropertyPage] = useState(0);
+            const [propertiesPerPage, setPropertiesPerPage] = useState(10);
+            // Manual sold-out overrides (display only, not stored in the database)
+            const [soldOutOverrides, setSoldOutOverrides] = useState(() => {
+                try {
+                    const parsed = JSON.parse(localStorage.getItem("propertySoldOutOverrides") || "{}");
+                    return parsed && typeof parsed === "object" ? parsed : {};
+                } catch {
+                    return {};
+                }
+            });
             const [activePage, setActivePage] = useState("home");
             const [showDashboardActions, setShowDashboardActions] = useState(false);
             const [customers, setCustomers] = useState([]);
@@ -2283,6 +2325,15 @@
                     fetchEnquiries(enquiryPage);
                 }
             }, [authenticated, activePage, enquiryPage]);
+
+            // Persist manual sold-out overrides locally (not stored in the database)
+            useEffect(() => {
+                try {
+                    localStorage.setItem("propertySoldOutOverrides", JSON.stringify(soldOutOverrides));
+                } catch {
+                    // Ignore storage failures (e.g., private browsing quota)
+                }
+            }, [soldOutOverrides]);
 
             const fetchCustomers = async (page) => {
                 const controller = new AbortController();
@@ -2504,7 +2555,7 @@
                     const url = propertyData.ID ? `${API_BASE_URL}/api/properties/${propertyData.ID}` : `${API_BASE_URL}/api/properties`;
                     const method = propertyData.ID ? 'PUT' : 'POST';
 
-                    const { ID, ...dataToSend } = propertyData;
+                    const { ID, soldOut, ...dataToSend } = propertyData;
 
                     const response = await apiFetch(url, {
                         method: method,
@@ -2515,6 +2566,17 @@
                     });
 
                     if (response.ok) {
+                        // Persist the sold-out choice locally only (never sent to the backend)
+                        if (soldOut !== undefined) {
+                            let savedId = ID;
+                            if (savedId == null) {
+                                const saved = await response.json().catch(() => null);
+                                savedId = saved?.id;
+                            }
+                            if (savedId != null) {
+                                setSoldOutOverrides(prev => ({ ...prev, [String(savedId)]: !!soldOut }));
+                            }
+                        }
                         await fetchProperties();
                         setShowForm(false);
                         setEditingProperty(null);
@@ -2818,7 +2880,8 @@
                 }
             };
 
-            // Properties linked to a lead with status WON are treated as sold out
+            // Properties linked to a lead with status WON are treated as sold out,
+            // unless a manual override (stored locally only) says otherwise
             const soldOutPropertyIds = useMemo(() => {
                 const ids = new Set();
                 leads.forEach(lead => {
@@ -2827,12 +2890,25 @@
                         ids.add(String(propertyId));
                     }
                 });
+                Object.entries(soldOutOverrides).forEach(([id, soldOut]) => {
+                    if (soldOut) {
+                        ids.add(id);
+                    } else {
+                        ids.delete(id);
+                    }
+                });
                 return ids;
-            }, [leads]);
+            }, [leads, soldOutOverrides]);
+
+            const togglePropertySoldOut = (property) => {
+                const key = String(property.id);
+                setSoldOutOverrides(prev => ({ ...prev, [key]: !soldOutPropertyIds.has(key) }));
+            };
 
             // Filter properties based on selected filters
             const filteredProperties = useMemo(() => {
                 console.log('Filtering properties with filters:', filters);
+                const matchesValue = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
                 const result = properties.filter(property => {
                     // Availability filter (sold out via Won leads)
                     const isSoldOut = soldOutPropertyIds.has(String(property.id));
@@ -2844,17 +2920,17 @@
                     }
 
                     // Property Type filter
-                    if (filters.propertyType && property.propertyType !== filters.propertyType) {
+                    if (filters.propertyType && !matchesValue(property.propertyType, filters.propertyType)) {
                         return false;
                     }
 
                     // Flat Type filter (only applicable for flats)
-                    if (filters.flatType && property.propertyType === "Flat" && property.flatType !== filters.flatType) {
+                    if (filters.flatType && matchesValue(property.propertyType, "Flat") && !matchesValue(property.flatType, filters.flatType)) {
                         return false;
                     }
 
                     // Sale Type filter
-                    if (filters.saleType && property.saleType !== filters.saleType) {
+                    if (filters.saleType && !matchesValue(property.saleType, filters.saleType)) {
                         return false;
                     }
 
@@ -2867,22 +2943,22 @@
                     }
 
                     // Locality filter
-                    if (filters.locality && property.locality !== filters.locality) {
+                    if (filters.locality && !matchesValue(property.locality, filters.locality)) {
                         return false;
                     }
 
                     // City filter
-                    if (filters.city && property.city !== filters.city) {
+                    if (filters.city && !matchesValue(property.city, filters.city)) {
                         return false;
                     }
 
                     // Possession Month filter
-                    if (filters.possessionMonth && property.possessionMonth !== filters.possessionMonth) {
+                    if (filters.possessionMonth && !matchesValue(property.possessionMonth, filters.possessionMonth)) {
                         return false;
                     }
 
                     // Possession Year filter
-                    if (filters.possessionYear && property.possessionYear !== filters.possessionYear) {
+                    if (filters.possessionYear && !matchesValue(property.possessionYear, filters.possessionYear)) {
                         return false;
                     }
 
@@ -2902,7 +2978,7 @@
                     }
 
                     // Parking filter
-                    if (filters.parking && property.parking !== filters.parking) {
+                    if (filters.parking && !matchesValue(property.parking, filters.parking)) {
                         return false;
                     }
 
@@ -2916,6 +2992,16 @@
                 console.log('Filtered result count:', result.length);
                 return result;
             }, [filters, properties, soldOutPropertyIds]);
+
+            // Client-side pagination for the properties grid
+            const totalPropertyPages = Math.max(1, Math.ceil(filteredProperties.length / propertiesPerPage));
+            const currentPropertyPage = Math.min(propertyPage, totalPropertyPages - 1);
+            const paginatedProperties = filteredProperties.slice(currentPropertyPage * propertiesPerPage, (currentPropertyPage + 1) * propertiesPerPage);
+
+            // Reset to the first page whenever filters or page size change
+            useEffect(() => {
+                setPropertyPage(0);
+            }, [filters, propertiesPerPage]);
 
             // Render login page if not authenticated
             if (!authenticated) {
@@ -3167,17 +3253,57 @@
                                 <p className="text-gray-500">Try adjusting your filters or add a new property</p>
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                                {filteredProperties.map(property => (
-                                    <PropertyCard
-                                        key={property.id}
-                                        property={property}
-                                        soldOut={soldOutPropertyIds.has(String(property.id))}
-                                        onEdit={handleEditProperty}
-                                        onDelete={handleDeleteProperty}
-                                    />
-                                ))}
-                            </div>
+                            <>
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                                    {paginatedProperties.map(property => (
+                                        <PropertyCard
+                                            key={property.id}
+                                            property={property}
+                                            soldOut={soldOutPropertyIds.has(String(property.id))}
+                                            onToggleSoldOut={togglePropertySoldOut}
+                                            onEdit={handleEditProperty}
+                                            onDelete={handleDeleteProperty}
+                                        />
+                                    ))}
+                                </div>
+
+                                {/* Pagination */}
+                                <div className="mt-6 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-5 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="flex items-center gap-3 text-sm text-gray-600">
+                                        <label htmlFor="properties-per-page" className="font-medium text-gray-700">Rows per page:</label>
+                                        <select
+                                            id="properties-per-page"
+                                            value={propertiesPerPage}
+                                            onChange={(e) => setPropertiesPerPage(Number(e.target.value))}
+                                            className="rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        >
+                                            <option value={10}>10</option>
+                                            <option value={15}>15</option>
+                                            <option value={20}>20</option>
+                                        </select>
+                                        <span className="hidden sm:inline">
+                                            Showing {currentPropertyPage * propertiesPerPage + 1}–{Math.min((currentPropertyPage + 1) * propertiesPerPage, filteredProperties.length)} of {filteredProperties.length} properties
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            onClick={() => setPropertyPage(currentPropertyPage - 1)}
+                                            disabled={currentPropertyPage === 0}
+                                            className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            Previous
+                                        </button>
+                                        <span className="text-sm text-gray-600">Page {currentPropertyPage + 1} of {totalPropertyPages}</span>
+                                        <button
+                                            onClick={() => setPropertyPage(currentPropertyPage + 1)}
+                                            disabled={currentPropertyPage >= totalPropertyPages - 1}
+                                            className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            Next
+                                        </button>
+                                    </div>
+                                </div>
+                            </>
                         )}
                         </>}
                     </main>
@@ -3186,6 +3312,7 @@
                     {showForm && (
                         <PropertyForm
                             property={editingProperty}
+                            soldOut={editingProperty ? soldOutPropertyIds.has(String(editingProperty.id)) : false}
                             onSave={handleSaveProperty}
                             onCancel={() => {
                                 setShowForm(false);
@@ -3261,7 +3388,7 @@
                     <footer className="bg-white border-t border-gray-200 mt-12">
                         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
                             <p className="text-center text-sm text-gray-500">
-                                © 2026 Real Estate CRM. Admin Dashboard for Pimpri-Chinchwad Properties.
+                                © 2027 Real Estate CRM. Admin Dashboard for Pimpri-Chinchwad Properties.
                             </p>
                         </div>
                     </footer>
