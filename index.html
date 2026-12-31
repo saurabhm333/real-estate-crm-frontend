@@ -137,17 +137,24 @@
 
         const FOLLOW_UP_STATUSES = ["PENDING", "COMPLETED", "CANCELLED", "RESCHEDULED"];
 
-        // datetime-local values have no timezone. Treat them as India Standard Time.
+        // Backend LocalDateTime values are stored as IST wall-clock times without a timezone.
+        // Naive values are treated as IST; zoned values are converted to IST for display.
+        const hasTimezone = (value) => /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(String(value));
+        const asISTDate = (dateTime) => {
+            if (!dateTime) return null;
+            const raw = String(dateTime);
+            if (hasTimezone(raw)) return new Date(raw);
+            const withTime = raw.includes("T") ? raw : `${raw}T00:00:00`;
+            return new Date(`${withTime}+05:30`);
+        };
         const toISTInputValue = (dateTime) => {
-            if (!dateTime) return "";
-            const date = new Date(dateTime);
-            if (Number.isNaN(date.getTime())) return "";
+            const date = asISTDate(dateTime);
+            if (!date || Number.isNaN(date.getTime())) return "";
             return new Intl.DateTimeFormat("sv-SE", {
                 timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
                 hour: "2-digit", minute: "2-digit", hourCycle: "h23"
             }).format(date).replace(" ", "T");
         };
-        const istInputToISO = (value) => value ? new Date(`${value}:00+05:30`).toISOString() : null;
 
         // Authentication utilities
         const getAuthToken = () => sessionStorage.getItem('authToken');
@@ -1488,7 +1495,7 @@
                 if (filters.leadName && visit.lead && visit.lead.customer && !visit.lead.customer.name.toLowerCase().includes(filters.leadName.toLowerCase())) return false;
                 if (filters.propertyName && visit.property && !visit.property.name.toLowerCase().includes(filters.propertyName.toLowerCase())) return false;
                 if (filters.dateFrom && visit.visitDate) {
-                    const visitDate = new Date(visit.visitDate).toISOString().split('T')[0];
+                    const visitDate = String(visit.visitDate).slice(0, 10);
                     if (visitDate < filters.dateFrom) return false;
                 }
                 return true;
@@ -1502,10 +1509,13 @@
             };
 
             const formatDateTime = (dateTime) => {
-                if (!dateTime) return "—";
-                const date = new Date(dateTime);
-                return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) +
-                       ' ' + date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+                const date = asISTDate(dateTime);
+                if (!date || Number.isNaN(date.getTime())) return "—";
+                return new Intl.DateTimeFormat('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    day: '2-digit', month: 'short', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit', hour12: true
+                }).format(date);
             };
 
             const hasActiveFilters = filters.status || filters.leadName || filters.propertyName || filters.dateFrom;
@@ -1774,7 +1784,7 @@
                 if (filters.status && followUp.status !== filters.status) return false;
                 if (filters.leadName && followUp.lead && followUp.lead.customer && !followUp.lead.customer.name.toLowerCase().includes(filters.leadName.toLowerCase())) return false;
                 if (filters.dateFrom && followUp.followUpDate) {
-                    const followUpDate = toISTInputValue(followUp.followUpDate).split('T')[0];
+                    const followUpDate = String(followUp.followUpDate).slice(0, 10);
                     if (followUpDate < filters.dateFrom) return false;
                 }
                 return true;
@@ -1788,10 +1798,13 @@
             };
 
             const formatDateTime = (dateTime) => {
-                if (!dateTime) return "—";
-                const date = new Date(dateTime);
-                return date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }) +
-                       ' ' + date.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+                const date = asISTDate(dateTime);
+                if (!date || Number.isNaN(date.getTime())) return "—";
+                return new Intl.DateTimeFormat('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    day: '2-digit', month: 'short', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit', hour12: true
+                }).format(date);
             };
 
             const hasActiveFilters = filters.status || filters.leadName || filters.dateFrom;
@@ -2031,8 +2044,8 @@
             });
             const statusStyle = { ACTIVE: "bg-blue-100 text-blue-800", RESPONDED: "bg-green-100 text-green-800", CLOSED: "bg-gray-100 text-gray-700", FOLLOW_UP_REQUIRED: "bg-yellow-100 text-yellow-800" };
             const formatDate = value => {
-                if (!value) return "—";
-                const date = new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}+05:30`);
+                const date = asISTDate(value);
+                if (!date || Number.isNaN(date.getTime())) return "—";
                 return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
             };
             return (
@@ -2733,7 +2746,8 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             ...siteVisitData,
-                            visitDate: siteVisitData.visitDate ? new Date(siteVisitData.visitDate).toISOString() : null
+                            // Backend stores LocalDateTime; send the IST wall-clock time without timezone conversion
+                            visitDate: siteVisitData.visitDate ? `${siteVisitData.visitDate}:00` : null
                         }),
                     });
 
@@ -2793,7 +2807,8 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             ...followUpData,
-                            followUpDate: istInputToISO(followUpData.followUpDate)
+                            // Backend stores LocalDateTime; send the IST wall-clock time without timezone conversion
+                            followUpDate: followUpData.followUpDate ? `${followUpData.followUpDate}:00` : null
                         }),
                     });
 
