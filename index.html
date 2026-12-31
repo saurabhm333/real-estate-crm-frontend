@@ -1907,6 +1907,31 @@
                 LOST: "bg-red-100 text-red-800"
             };
 
+            const [view, setView] = useState("table");
+
+            // Pipeline funnel stats, in stage order
+            const STAGE_ORDER = ["NEW", "CONTACTED", "ACTIVE", "NEGOTIATION", "WON", "LOST"];
+            const stageBarStyles = {
+                NEW: "bg-blue-500",
+                CONTACTED: "bg-sky-500",
+                ACTIVE: "bg-indigo-500",
+                NEGOTIATION: "bg-amber-500",
+                WON: "bg-emerald-500",
+                LOST: "bg-red-400",
+                OTHER: "bg-gray-400"
+            };
+            const stageStats = STAGE_ORDER.map(status => ({
+                status,
+                label: status.charAt(0) + status.slice(1).toLowerCase(),
+                count: filteredLeads.filter(lead => lead.status === status).length
+            }));
+            const otherCount = filteredLeads.filter(lead => !STAGE_ORDER.includes(lead.status)).length;
+            if (otherCount > 0) {
+                stageStats.push({ status: "OTHER", label: "Other", count: otherCount });
+            }
+            const totalLeadsCount = filteredLeads.length;
+            const maxStageCount = Math.max(1, ...stageStats.map(stage => stage.count));
+
             const hasActiveFilters = filters.source || filters.status || filters.propertyName || filters.customerName;
 
             return (
@@ -1921,9 +1946,25 @@
                                 </p>
                             )}
                         </div>
-                        <button onClick={onAddLead} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-900/10 transition hover:bg-blue-700">
-                            <span className="text-lg leading-none">+</span> Add lead
-                        </button>
+                        <div className="flex items-center gap-3">
+                            <div className="inline-flex rounded-lg border border-gray-300 bg-white p-1" role="group" aria-label="Leads view">
+                                <button
+                                    onClick={() => setView("table")}
+                                    className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${view === "table" ? "bg-blue-600 text-white" : "text-gray-600 hover:bg-gray-100"}`}
+                                >
+                                    List
+                                </button>
+                                <button
+                                    onClick={() => setView("stats")}
+                                    className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${view === "stats" ? "bg-blue-600 text-white" : "text-gray-600 hover:bg-gray-100"}`}
+                                >
+                                    Statistics
+                                </button>
+                            </div>
+                            <button onClick={onAddLead} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-900/10 transition hover:bg-blue-700">
+                                <span className="text-lg leading-none">+</span> Add lead
+                            </button>
+                        </div>
                     </div>
 
                     <LeadFilterPanel filters={filters} setFilters={setFilters} />
@@ -1940,6 +1981,42 @@
                         <div className="bg-white rounded-lg shadow-sm p-12 text-center">
                             <h3 className="text-lg font-semibold text-gray-900 mb-2">{hasActiveFilters ? "No leads match your filters" : "No leads found"}</h3>
                             <p className="text-sm text-gray-500">{hasActiveFilters ? "Try adjusting your filters." : "Add a lead to start tracking opportunities."}</p>
+                        </div>
+                    ) : view === "stats" ? (
+                        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+                            <div className="mb-5 flex items-center justify-between">
+                                <div>
+                                    <h3 className="text-lg font-semibold text-gray-900">Lead Pipeline</h3>
+                                    <p className="text-sm text-gray-500">
+                                        {hasActiveFilters ? `Funnel for ${filteredLeads.length} filtered leads` : `Funnel for all ${totalLeadsCount} leads`}
+                                    </p>
+                                </div>
+                                <span className="rounded-full bg-blue-100 px-3 py-1 text-sm font-semibold text-blue-800">{totalLeadsCount} total</span>
+                            </div>
+                            <div className="space-y-3">
+                                {stageStats.map((stage) => {
+                                    const pctOfTotal = totalLeadsCount ? Math.round((stage.count / totalLeadsCount) * 100) : 0;
+                                    const barWidth = stage.count > 0 ? Math.max(4, Math.round((stage.count / maxStageCount) * 100)) : 0;
+                                    return (
+                                        <div key={stage.status} className="flex items-center gap-4">
+                                            <div className="w-28 shrink-0 text-sm font-medium text-gray-700">{stage.label}</div>
+                                            <div className="h-8 flex-1 rounded-md bg-gray-100 overflow-hidden">
+                                                <div
+                                                    className={`h-full rounded-md ${stageBarStyles[stage.status]} transition-all duration-300`}
+                                                    style={{ width: `${barWidth}%` }}
+                                                />
+                                            </div>
+                                            <div className="w-24 shrink-0 text-right text-sm">
+                                                <span className="font-semibold text-gray-900">{stage.count}</span>
+                                                <span className="ml-1 text-gray-500">({pctOfTotal}%)</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            {totalLeadsCount === 0 && (
+                                <p className="mt-4 text-sm text-gray-500">No leads to display yet.</p>
+                            )}
                         </div>
                     ) : (
                         <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
